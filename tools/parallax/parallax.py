@@ -49,6 +49,10 @@ cv2.ellipse(sh, ((fx0 + fx1) // 2, foot_y - 4), ((fx1 - fx0) // 2 + 40, 16), 0, 
 sh = cv2.GaussianBlur(sh, (0, 0), 10) * .45
 bg[..., :3] *= (1 - sh[..., None] * np.array([.55, .6, .7], np.float32))
 
+# premultiply before any scaling or warping: transparent pixels then carry no colour, so whatever
+# colour they hide (white, green screen) can't bleed into the edges as a halo or fringe
+ch[..., :3] *= ch[..., 3:4]; fg[..., :3] *= fg[..., 3:4]
+
 yy, xx = np.mgrid[0:CH, 0:CW].astype(np.float32)
 # foreground sway: anchored at the bottom edge (grass) and the side edges (branches)
 w_fg = np.clip((CH - yy) / 380, 0, 1) ** 1.2 * np.clip(np.minimum(xx, CW - xx) / 260, 0, 1)
@@ -81,7 +85,8 @@ def place(layer, z, f, pan, t_extra=1.0):
 
 
 def over(dst, src):
-    a = src[..., 3:4]; return dst * (1 - a) + src[..., :3] * a
+    """src is premultiplied: its colour is already scaled by its alpha."""
+    a = np.clip(src[..., 3:4], 0, 1); return dst * (1 - a) + src[..., :3]
 
 
 ff = subprocess.Popen(['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}', '-r', str(FPS), '-i', '-',
@@ -106,7 +111,7 @@ for i in range(n):
         a = .35 + .35 * np.sin(t * 1.7 + mph[j])
         cv2.circle(mot, (int(px), int(py)), int(msz[j] * 2.2), (1.0, .85, .55, a * .35), -1, cv2.LINE_AA)
         cv2.circle(mot, (int(px), int(py)), max(1, int(msz[j] * .8)), (1.0, .95, .8, a), -1, cv2.LINE_AA)
-    mot = cv2.GaussianBlur(mot, (0, 0), 1.2)
+    mot[..., :3] *= mot[..., 3:4]; mot = cv2.GaussianBlur(mot, (0, 0), 1.2)
     frame = over(frame, place(mot, z, 1.25, pan))
     # foreground plants swaying, closest layer moves most
     sway = 4.5 * np.sin(2 * np.pi * .42 * t + xx * .006 + yy * .004) * gust + 1.5 * np.sin(2 * np.pi * 1.1 * t + xx * .02)
